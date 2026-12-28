@@ -1,0 +1,12 @@
+# build artifacts
+**/bin/
+**/obj/
+*.user
+*.suo
+.vs/
+.idea/
+*.pdb
+
+# local / temp
+*.tmp
+*.log

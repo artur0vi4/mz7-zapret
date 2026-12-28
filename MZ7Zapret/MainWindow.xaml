@@ -1,0 +1,626 @@
+<Window x:Class="MZ7Zapret.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:MZ7Zapret.UI"
+        xmlns:core="clr-namespace:MZ7Zapret.Core"
+        Title="MZ-7 Zapret" Width="1140" Height="748" MinWidth="1020" MinHeight="680"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+        Background="#050510" Foreground="{StaticResource B_Text}"
+        FontFamily="{StaticResource F_Mono}" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display"
+        Icon="Assets/app.ico">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- Строка списка (домен / IP) -->
+        <DataTemplate x:Key="DomainRowTemplate">
+            <Border x:Name="Row" Background="Transparent" Padding="10,8" Margin="0,1"
+                    BorderBrush="#141D44" BorderThickness="0,0,0,1" ui:CutCorner.Cut="10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Width="7" Height="7" Fill="{Binding Accent}" VerticalAlignment="Center" Margin="1,0,10,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontFamily="{StaticResource F_Mono}" FontSize="13"
+                               Foreground="{StaticResource B_Text}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Tip}"/>
+                    <Border Grid.Column="2" Background="{StaticResource B_ChipBg}" Padding="8,3" Margin="8,0" VerticalAlignment="Center" ToolTip="{Binding IpsTip}">
+                        <TextBlock Text="{Binding IpsLabel}" FontFamily="{StaticResource F_Mono}" FontSize="10.5" Foreground="{Binding Accent}"/>
+                    </Border>
+                    <Button Grid.Column="3" Content="✕" Tag="{Binding}" Click="RemoveRow_Click" Style="{StaticResource BtnRowRemove}" ToolTip="Удалить"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="#121A3E"/>
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Строка результата автоподбора -->
+        <DataTemplate x:Key="PickRowTemplate">
+            <Border Background="{Binding RowBg}" BorderBrush="{Binding RowBorder}" BorderThickness="1"
+                    Padding="14,9" Margin="0,0,0,6" ui:CutCorner.Cut="12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="72"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding Rank}" FontFamily="{StaticResource F_Display}" FontSize="12"
+                               Foreground="{Binding RankBrush}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,0,0">
+                        <TextBlock Text="{Binding Name}" FontFamily="{StaticResource F_Mono}" FontSize="12.5" FontWeight="Bold"
+                                   Foreground="{Binding NameBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Sub}" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="10.5" Foreground="{Binding DetailBrush}"
+                               VerticalAlignment="Center" Margin="10,0,10,0"/>
+                    <TextBlock Grid.Column="3" Text="{Binding Latency}" FontSize="11" Foreground="{Binding DetailBrush}"
+                               VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                    <Border Grid.Column="4" Background="{Binding MarkerBg}" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center"
+                            Visibility="{Binding MarkerVisibility}" ui:CutCorner.Cut="6">
+                        <TextBlock Text="{Binding Marker}" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="9"
+                                   Foreground="{Binding MarkerFg}"/>
+                    </Border>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid" Background="{StaticResource B_WindowBg}" ClipToBounds="True">
+        <!-- Фоновые засветки (статичные) -->
+        <Grid IsHitTestVisible="False" ClipToBounds="True">
+            <Ellipse Width="560" Height="560" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-220,-260,0,0" Opacity="0.30">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#FF2BD6" Offset="0"/><GradientStop Color="#00FF2BD6" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Width="640" Height="640" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-280,-240,0" Opacity="0.24">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#00F0FF" Offset="0"/><GradientStop Color="#0000F0FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Width="760" Height="520" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-330" Opacity="0.34">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#7B5CFF" Offset="0"/><GradientStop Color="#007B5CFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+        </Grid>
+        <Rectangle IsHitTestVisible="False" Fill="{StaticResource B_GridTile}" Opacity="0.7"/>
+        <Border BorderBrush="{StaticResource B_WindowEdge}" BorderThickness="1" IsHitTestVisible="False"/>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="54"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ===== TITLE BAR ===== -->
+            <Grid Grid.Row="0" Background="#40050614" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+                    <Image Source="Assets/f1-mark.png" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <ui:GlitchText Text="MZ-7 ZAPRET" FontSize="21" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    <TextBlock Text="// NEONLAB" FontSize="10" Foreground="{StaticResource B_Dim}" VerticalAlignment="Center" Margin="12,4,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button Style="{StaticResource BtnTitle}" Content="—" Click="BtnMin_Click" ToolTip="Свернуть"/>
+                    <Button Style="{StaticResource BtnTitleClose}" Content="✕" Click="BtnClose_Click" ToolTip="Закрыть"/>
+                </StackPanel>
+                <Border Height="1" VerticalAlignment="Bottom" Background="#1A2550"/>
+            </Grid>
+
+            <!-- ===== BODY ===== -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="212"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ===== SIDEBAR ===== -->
+                <Border Grid.Column="0" BorderBrush="#1A2550" BorderThickness="0,1,1,0" Background="#22040614">
+                    <Grid Margin="14,18,14,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="// НАВИГАЦИЯ" Style="{StaticResource LabelCaps}" Margin="4,0,0,10" FontSize="9.5"/>
+                            <RadioButton x:Name="NavHome" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="01  ЦЕНТР" Tag="home" IsChecked="True" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavLists" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="02  СПИСКИ" Tag="lists" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavPick" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="03  АВТОПОДБОР" Tag="pick" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="04  НАСТРОЙКИ" Tag="settings" Checked="Nav_Checked"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="4,0,4,14">
+                            <Border Background="#33060817" BorderBrush="#1A2550" BorderThickness="1" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="ZAPRET CORE" Style="{StaticResource LabelCaps}" FontSize="9"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                        <Ellipse x:Name="SideDot" Width="7" Height="7" Fill="{StaticResource B_Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SideVersion" Text="v—" FontFamily="{StaticResource F_Display}" FontSize="13" Foreground="{StaticResource B_Text}" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="SideFlowStatus" Text="Flowseal" FontSize="10" Foreground="{StaticResource B_Dim}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal">
+                            <Image Source="Assets/f1-mark.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="ARTUR0VI4" FontFamily="{StaticResource F_Display}" FontWeight="Black" FontSize="11" Foreground="{StaticResource B_Cyan}"/>
+                                <TextBlock Text="// JAMURAI" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="8.5" Foreground="{StaticResource B_Magenta}" Margin="0,1,0,0"/>
+                                <TextBlock Text="NeonLab · v1.0.0" FontSize="8.5" Foreground="{StaticResource B_Muted}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ===== CONTENT ===== -->
+                <Grid Grid.Column="1" Margin="24,16,24,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="28"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- UPDATE BANNER -->
+                    <ui:NeonCard x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed" Padding="14,10" Margin="0,0,0,12"
+                                 Cut="16" Background="#F00C0F26" BorderBrush="{StaticResource B_AmberFrame}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="▲" Foreground="{StaticResource B_Amber}" FontSize="13" VerticalAlignment="Center" Margin="2,0,12,0"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateBannerTitle" Text="ДОСТУПНО ОБНОВЛЕНИЕ FLOWSEAL" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="12" Foreground="{StaticResource B_Cyan}"/>
+                                <TextBlock x:Name="UpdateBannerSub" Text="" FontSize="10.5" Foreground="{StaticResource B_Dim}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ProgressBar x:Name="UpdateProgress" Style="{StaticResource NeonProgress}" Width="130" Height="8" Visibility="Collapsed" Margin="0,0,12,0"/>
+                                <Button x:Name="BtnUpdateNow" Content="ОБНОВИТЬ" Style="{StaticResource BtnPrimarySmall}" Height="34" FontSize="11" Padding="14,0" Click="BtnUpdateNow_Click"/>
+                                <Button Content="✕" Style="{StaticResource BtnTitle}" Width="32" Height="34" Click="BtnUpdateLater_Click" ToolTip="Скрыть до следующей проверки"/>
+                            </StackPanel>
+                        </Grid>
+                    </ui:NeonCard>
+
+                    <!-- ==================== PAGES ==================== -->
+                    <Grid Grid.Row="1">
+
+                        <!-- ==================== ГЛАВНАЯ ==================== -->
+                        <Grid x:Name="PageHome">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- header -->
+                            <Grid Grid.Row="0" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <ui:GlitchText Text="ЦЕНТР УПРАВЛЕНИЯ" FontSize="25" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Обход DPI-блокировок Discord, YouTube и других сервисов · Flowseal zapret-discord-youtube" FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Ellipse x:Name="HeaderDot" Width="8" Height="8" Fill="{StaticResource B_Muted}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="HomeVersionLine" Text="Flowseal v—" FontSize="11" Foreground="{StaticResource B_Dim}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- НЕТ УСТАНОВКИ -->
+                            <ui:NeonCard x:Name="NoInstallCard" Grid.Row="1" Visibility="Collapsed" Padding="28">
+                                <StackPanel>
+                                    <ui:GlitchText Text="ZAPRET НЕ НАЙДЕН" FontSize="26" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Оболочка не нашла рядом папку с zapret-discord-youtube (bin\winws2.exe + service.bat). Укажи папку существующей установки или скачай и установи свежую версию с GitHub Flowseal." FontSize="12" Foreground="{StaticResource B_Dim}" TextWrapping="Wrap" Margin="0,12,0,0" MaxWidth="620" HorizontalAlignment="Left"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                                        <Button Content="УКАЗАТЬ ПАПКУ…" Style="{StaticResource BtnSecondary}" Click="BtnChooseFolder_Click"/>
+                                        <Button x:Name="BtnInstallFresh" Content="СКАЧАТЬ И УСТАНОВИТЬ" Style="{StaticResource BtnPrimary}" Margin="12,0,0,0" Height="44" FontSize="12" Padding="22,0" Click="BtnInstallFresh_Click"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="InstallProgressPanel" Visibility="Collapsed" Margin="0,18,0,0">
+                                        <ProgressBar x:Name="InstallProgressBar" Style="{StaticResource NeonProgress}" Height="10" Maximum="100"/>
+                                        <TextBlock x:Name="InstallProgressText" FontSize="11" Foreground="{StaticResource B_CyanSoft}" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="NoInstallError" FontSize="11" Foreground="{StaticResource B_Danger}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </ui:NeonCard>
+
+                            <!-- ОСНОВНОЙ КОНТЕНТ -->
+                            <StackPanel x:Name="HomeContent" Grid.Row="1" Visibility="Collapsed">
+
+                                <!-- HERO -->
+                                <ui:NeonCard Padding="26,22,26,22" x:Name="HeroCard">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="// СТАТУС ОБХОДА DPI" FontSize="10.5" Foreground="{StaticResource B_Dim}" FontFamily="{StaticResource F_Mono}"/>
+                                            <ui:GlitchText x:Name="HeroStatus" Text="ВЫКЛЮЧЕН" FontSize="44" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Ellipse x:Name="HeroDot" Width="9" Height="9" Fill="{StaticResource B_Muted}" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="HeroLine" Text="Обход отключён" FontSize="12.5" Foreground="{StaticResource B_Dim}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
+                                                <StackPanel MinWidth="160">
+                                                    <TextBlock Text="СТРАТЕГИЯ" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="HeroStrategy" Text="—" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" MaxWidth="230"/>
+                                                </StackPanel>
+                                                <Border Width="1" Background="#1A2550" Margin="20,0,20,0"/>
+                                                <StackPanel MinWidth="110">
+                                                    <TextBlock Text="IPSET" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="HeroIpSet" Text="—" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                                <Border Width="1" Background="#1A2550" Margin="20,0,20,0"/>
+                                                <StackPanel MinWidth="110">
+                                                    <TextBlock Text="АПТАЙМ" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="HeroUptime" Text="00:00:00" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="24,0,0,0">
+                                            <Button x:Name="BtnPower" Content="ВКЛЮЧИТЬ ОБХОД" Style="{StaticResource BtnPrimary}" Width="262" Height="62" FontSize="15" Click="BtnPower_Click"/>
+                                            <TextBlock x:Name="HeroPowerHint" Text="Служба Windows · автозапуск" FontSize="10.5" Foreground="{StaticResource B_Dim}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </ui:NeonCard>
+
+                                <!-- ROW 2 -->
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.1*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="0.9*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- стратегия -->
+                                    <ui:NeonCard Grid.Column="0" Padding="22,18,22,18">
+                                        <StackPanel>
+                                            <TextBlock Text="// ТЕКУЩАЯ СТРАТЕГИЯ" Style="{StaticResource LabelCaps}"/>
+                                            <TextBlock x:Name="StrategyName" Text="—" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="20" Foreground="{StaticResource B_Text}" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="StrategyDesc" Text="" FontSize="11.5" Foreground="{StaticResource B_Dim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <Button x:Name="BtnStrategyPick" Content="СМЕНИТЬ  ▾" Style="{StaticResource BtnSecondarySmall}" Click="BtnStrategyPick_Click"/>
+                                                <Button x:Name="BtnGoPick" Content="АВТОПОДБОР" Style="{StaticResource BtnSecondarySmall}" Margin="8,0,0,0" Click="BtnGoPick_Click"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ui:NeonCard>
+
+                                    <!-- списки -->
+                                    <ui:NeonCard Grid.Column="2" Padding="22,18,22,18">
+                                        <StackPanel>
+                                            <TextBlock Text="// ПОЛЬЗОВАТЕЛЬСКИЕ СПИСКИ" Style="{StaticResource LabelCaps}"/>
+                                            <Grid Margin="0,10,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="7" Height="7" Fill="{StaticResource B_Magenta}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="ЧЁРНЫЙ" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="10.5" Foreground="{StaticResource B_Text}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="HomeBlackStat" Text="0 доменов · 0 IP" FontSize="11" Foreground="{StaticResource B_Dim}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="7" Height="7" Fill="{StaticResource B_Cyan}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="БЕЛЫЙ" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="10.5" Foreground="{StaticResource B_Text}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="HomeWhiteStat" Text="0 доменов · 0 IP" FontSize="11" Foreground="{StaticResource B_Dim}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="Правый клик в браузере → MZ-7 Zapret" FontSize="10.5" Foreground="{StaticResource B_Muted}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                                            <Button Content="ОТКРЫТЬ СПИСКИ  →" Style="{StaticResource BtnSecondarySmall}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="BtnOpenLists_Click"/>
+                                        </StackPanel>
+                                    </ui:NeonCard>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- ==================== СПИСКИ ==================== -->
+                        <Grid x:Name="PageLists" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <ui:GlitchText Text="СПИСКИ" FontSize="25" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Чёрный — обходить. Белый — не трогать. IP подтягиваются автоматически из доменов." FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ui:NeonCard Grid.Row="1" Padding="20,16,20,16">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- top bar -->
+                                    <Grid Grid.Row="0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SegBlack" Style="{StaticResource SegmentRadio}" GroupName="ListSeg" Content="ЧЁРНЫЙ СПИСОК" Checked="ListSegment_Checked"/>
+                                            <RadioButton x:Name="SegWhite" Style="{StaticResource SegmentRadio}" GroupName="ListSeg" Content="БЕЛЫЙ СПИСОК" Checked="ListSegment_Checked"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button x:Name="BtnRefreshIps" Content="ОБНОВИТЬ IP" Style="{StaticResource BtnSecondarySmall}" Height="32" FontSize="10" Padding="12,0" Click="BtnRefreshIps_Click" ToolTip="Заново определить IP для всех доменов"/>
+                                            <Button Content="ОТКРЫТЬ ПАПКУ LISTS" Style="{StaticResource BtnSecondarySmall}" Height="32" FontSize="10" Padding="12,0" Margin="8,0,0,0" Click="BtnOpenListsFolder_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- input -->
+                                    <Grid Grid.Row="1" Margin="0,14,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <TextBox x:Name="ListInput" Style="{StaticResource NeonTextBox}" TextChanged="ListInput_TextChanged" KeyDown="ListInput_KeyDown"/>
+                                            <TextBlock x:Name="ListInputPlaceholder" Text="example.com или https://site.com/page  ·  можно IP / CIDR" IsHitTestVisible="False"
+                                                       Foreground="{StaticResource B_Muted}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                        </Grid>
+                                        <Button x:Name="BtnAddEntry" Grid.Column="1" Content="ДОБАВИТЬ" Style="{StaticResource BtnPrimarySmall}" Width="148" Height="44" Margin="10,0,0,0" FontSize="11.5" Click="BtnAddEntry_Click"/>
+                                    </Grid>
+
+                                    <!-- content -->
+                                    <Grid Grid.Row="2" Margin="0,14,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="248"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Grid.Column="0" Background="#55040716" BorderBrush="#141D44" BorderThickness="1" Padding="4,4">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="ListEmptyText" Text="Список пуст" FontSize="12" Foreground="{StaticResource B_Muted}" HorizontalAlignment="Center" Margin="0,34,0,20" TextWrapping="Wrap" TextAlignment="Center"/>
+                                                    <ItemsControl x:Name="DomainsList" ItemTemplate="{StaticResource DomainRowTemplate}"/>
+                                                    <StackPanel x:Name="ManualSection">
+                                                        <TextBlock x:Name="ManualHeader" Text="IP / ПОДСЕТИ ВРУЧНУЮ" FontSize="9.5" Foreground="{StaticResource B_Muted}" Margin="12,14,0,4"/>
+                                                        <ItemsControl x:Name="ManualList" ItemTemplate="{StaticResource DomainRowTemplate}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </ScrollViewer>
+                                        </Border>
+
+                                        <!-- info -->
+                                        <ui:NeonCard Grid.Column="2" Cut="16" Padding="16,14,16,14" Background="#AA070A1E" BorderBrush="{StaticResource B_PanelFrameDim}">
+                                            <StackPanel>
+                                                <TextBlock Text="// КАК ЭТО РАБОТАЕТ" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                                <TextBlock x:Name="ListModeTitle" Text="ЧЁРНЫЙ СПИСОК" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="13" Foreground="{StaticResource B_Magenta}" Margin="0,10,0,0"/>
+                                                <TextBlock x:Name="ListModeText" Text="Домены, которые нужно обходить. Оболочка находит их IP и кладёт в ipset-all-user.txt, затем собирает ipset-all.txt = база + твои IP." FontSize="10.5" Foreground="{StaticResource B_Dim}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="15"/>
+                                                <Border Height="1" Background="#1A2550" Margin="0,12,0,10"/>
+                                                <TextBlock Text="ФАЙЛЫ" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                <TextBlock x:Name="ListModeFiles" Text="list-general-user.txt&#x0a;ipset-all-user.txt" FontSize="10.5" Foreground="{StaticResource B_CyanSoft}" Margin="0,5,0,0" LineHeight="16"/>
+                                                <Border Height="1" Background="#1A2550" Margin="0,12,0,10"/>
+                                                <TextBlock x:Name="ListInfoCounters" Text="Доменов: 0&#x0a;IP: 0" FontSize="11" Foreground="{StaticResource B_Text}" LineHeight="18"/>
+                                                <TextBlock Text="Подсказка: в браузере выдели домен → правый клик → MZ-7 Zapret, или Ctrl+Alt+B / Ctrl+Alt+W." FontSize="10" Foreground="{StaticResource B_Muted}" TextWrapping="Wrap" Margin="0,12,0,0" LineHeight="14.5"/>
+                                            </StackPanel>
+                                        </ui:NeonCard>
+                                    </Grid>
+                                </Grid>
+                            </ui:NeonCard>
+                        </Grid>
+
+                        <!-- ==================== АВТОПОДБОР ==================== -->
+                        <Grid x:Name="PagePick" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <ui:GlitchText Text="АВТОПОДБОР" FontSize="25" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Проверю доступность Discord, YouTube, Google и Cloudflare через каждую стратегию и выберу лучшую." FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ui:NeonCard Grid.Row="1" Padding="22,18,22,16">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0">
+                                        <StackPanel MaxWidth="560" HorizontalAlignment="Left">
+                                            <TextBlock Text="12 целей · 4 группы · ~1–2 минуты" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="13" Foreground="{StaticResource B_Text}"/>
+                                            <TextBlock Text="На время подбора обход кратко останавливается (сеть может прерваться). Если обход был включён — после подбора он сам запустится с лучшей стратегией. Не рекомендованные Flowseal стратегии пропускаются." FontSize="10.5" Foreground="{StaticResource B_Dim}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="15"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnStartPick" Content="ЗАПУСТИТЬ АВТОПОДБОР" Style="{StaticResource BtnPrimary}" Width="270" Height="52" HorizontalAlignment="Right" VerticalAlignment="Center" Click="BtnStartPick_Click"/>
+                                    </Grid>
+
+                                    <StackPanel x:Name="PickProgressPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,16,0,0">
+                                        <Grid>
+                                            <TextBlock x:Name="PickProgressText" Text="Проверяю 0 / 23…" FontSize="11.5" Foreground="{StaticResource B_CyanSoft}"/>
+                                            <TextBlock x:Name="PickPercentText" Text="0%" FontFamily="{StaticResource F_Display}" FontSize="11" Foreground="{StaticResource B_Cyan}" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                        <ProgressBar x:Name="PickBar" Style="{StaticResource NeonProgress}" Height="10" Margin="0,7,0,0" Maximum="100"/>
+                                        <Grid Margin="0,8,0,0">
+                                            <TextBlock x:Name="PickBestSoFar" Text="" FontSize="10.5" Foreground="{StaticResource B_Dim}" VerticalAlignment="Center"/>
+                                            <Button x:Name="BtnCancelPick" Content="ОСТАНОВИТЬ" Style="{StaticResource BtnDangerOutline}" Height="30" FontSize="9.5" Padding="12,0" HorizontalAlignment="Right" Click="BtnCancelPick_Click"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <ui:NeonCard x:Name="PickSummaryCard" Visibility="Collapsed" Cut="16" Padding="14,12" Margin="0,0,0,10"
+                                                         Background="#E60B1030" BorderBrush="{StaticResource B_PanelFrameDim}">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="PickSummaryTitle" Text="ЛУЧШАЯ СТРАТЕГИЯ" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="12" Foreground="{StaticResource B_Cyan}"/>
+                                                    <TextBlock x:Name="PickSummaryName" Text="" FontFamily="{StaticResource F_Mono}" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource B_Text}" Margin="0,5,0,0"/>
+                                                    <TextBlock x:Name="PickSummaryDetail" Text="" FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </ui:NeonCard>
+                                            <TextBlock x:Name="PickEmptyText" Text="Результатов пока нет. Нажми «ЗАПУСТИТЬ АВТОПОДБОР» — сюда выстроится рейтинг стратегий по доступности целей и задержке." FontSize="11.5" Foreground="{StaticResource B_Muted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,40,0,0" MaxWidth="480"/>
+                                            <ItemsControl x:Name="PickResultsList" ItemTemplate="{StaticResource PickRowTemplate}"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </ui:NeonCard>
+                        </Grid>
+
+                        <!-- ==================== НАСТРОЙКИ ==================== -->
+                        <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                            <StackPanel>
+                                <StackPanel Margin="0,0,0,14">
+                                    <ui:GlitchText Text="НАСТРОЙКИ" FontSize="25" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Минимум переключателей. Всё важное — на своих местах." FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,6,0,0"/>
+                                </StackPanel>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// ПАПКА ZAPRET" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <TextBlock x:Name="SettingsPathText" Text="—" FontSize="12" Foreground="{StaticResource B_Text}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="SettingsVersionText" Text="" FontSize="10.5" Foreground="{StaticResource B_Dim}" Margin="0,4,0,0"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <Button Content="ОТКРЫТЬ ПАПКУ" Style="{StaticResource BtnSecondarySmall}" Click="BtnOpenFolder_Click"/>
+                                            <Button Content="СМЕНИТЬ ПАПКУ…" Style="{StaticResource BtnSecondarySmall}" Margin="8,0,0,0" Click="BtnChooseFolder_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// ОБНОВЛЕНИЯ FLOWSEAL" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Автообновление" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Если на GitHub вышла новая версия — скачать и установить, сохранив твои списки" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgAutoUpdate" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Проверять при запуске" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Тихая проверка версии на GitHub при старте оболочки" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgCheckStart" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                        <Border Height="1" Background="#1A2550" Margin="0,12,0,10"/>
+                                        <Grid>
+                                            <TextBlock x:Name="SettingsUpdateText" Text="Проверка ещё не выполнялась" FontSize="11" Foreground="{StaticResource B_Dim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button x:Name="BtnCheckUpdates" Content="ПРОВЕРИТЬ СЕЙЧАС" Style="{StaticResource BtnSecondarySmall}" Click="BtnCheckUpdates_Click"/>
+                                                <Button x:Name="BtnUpdateIpBase" Content="ОБНОВИТЬ БАЗУ IPSET" Style="{StaticResource BtnSecondarySmall}" Margin="8,0,0,0" Click="BtnUpdateIpBase_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <StackPanel x:Name="SettingsUpdateProgressPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                                            <ProgressBar x:Name="SettingsUpdateBar" Style="{StaticResource NeonProgress}" Height="8" Maximum="100"/>
+                                            <TextBlock x:Name="SettingsUpdateProgressText" FontSize="10.5" Foreground="{StaticResource B_CyanSoft}" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// IP-ФИЛЬТР (IPSET)" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <TextBlock Text="Режим IP-профилей Flowseal. Твои IP из чёрного списка добавляются в ipset-all.txt в любом режиме, кроме «ВСЕ IP»." FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <RadioButton x:Name="RbIpNone" Style="{StaticResource SegmentRadio}" GroupName="IpMode" Content="ВЫКЛ" Checked="IpMode_Checked"/>
+                                            <RadioButton x:Name="RbIpLoaded" Style="{StaticResource SegmentRadio}" GroupName="IpMode" Content="ПОЛНЫЙ СПИСОК" Checked="IpMode_Checked"/>
+                                            <RadioButton x:Name="RbIpAll" Style="{StaticResource SegmentRadio}" GroupName="IpMode" Content="ВСЕ IP" Checked="IpMode_Checked"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="IpModeHint" Text="" FontSize="10.5" Foreground="{StaticResource B_Dim}" Margin="0,10,0,0" TextWrapping="Wrap" LineHeight="15"/>
+                                        <TextBlock x:Name="OfficialIpCountText" Text="" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,5,0,0"/>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// ЗАПУСК, ТРЕЙ, ПЕРЕХВАТ" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel Margin="0,0,90,0">
+                                                <TextBlock Text="Запускать с Windows (в трей)" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Нужно, чтобы правый клик в браузере работал сразу после перезагрузки" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgStartWithWindows" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel Margin="0,0,90,0">
+                                                <TextBlock Text="Сворачивать в трей при закрытии" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Крестик прячет окно, обход и расширение продолжают работать" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgMinimizeTray" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel Margin="0,0,90,0">
+                                                <TextBlock Text="Попап при правом клике в браузере" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Выделил сайт в адресной строке или на странице → правый клик → мини-меню «В чёрный / В белый»" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgRightClick" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel Margin="0,0,90,0">
+                                                <TextBlock Text="Горячие клавиши" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock Text="Ctrl+Alt+B — в чёрный список · Ctrl+Alt+W — в белый (работает в любом приложении)" FontSize="10" Foreground="{StaticResource B_Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="TgHotkeys" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Toggle_Changed"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// БРАУЗЕРНОЕ РАСШИРЕНИЕ" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <TextBlock Text="Добавляет пункт «MZ-7 Zapret → В чёрный / В белый список» в контекстное меню браузера на выделенном тексте, ссылке или странице. Работает с Chrome, Edge и Firefox." FontSize="10.5" Foreground="{StaticResource B_Dim}" TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="15"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <Button Content="УСТАНОВИТЬ РАСШИРЕНИЕ…" Style="{StaticResource BtnSecondarySmall}" Click="BtnExtension_Click"/>
+                                            <TextBlock x:Name="ExtensionStatusText" Text="" FontSize="10" Foreground="{StaticResource B_Muted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,16">
+                                    <StackPanel>
+                                        <TextBlock Text="// ЖУРНАЛ" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <Border Background="#55040716" BorderBrush="#141D44" BorderThickness="1" Margin="0,10,0,0">
+                                            <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="{StaticResource B_Dim}"
+                                                     FontFamily="{StaticResource F_Mono}" FontSize="10.5" Padding="10,8" Height="140"
+                                                     VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" AcceptsReturn="True" Focusable="False"/>
+                                        </Border>
+                                    </StackPanel>
+                                </ui:NeonCard>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- FOOTER STATUS -->
+                    <Grid Grid.Row="2">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="›" Foreground="{StaticResource B_Cyan}" FontFamily="{StaticResource F_Display}" FontWeight="Black" FontSize="15" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="StatusText" Text="Инициализация…" FontSize="11.5" Foreground="{StaticResource B_Dim}" Margin="8,1,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="640"/>
+                            <Border x:Name="StatusCursor" Width="7" Height="14" Background="{StaticResource B_Cyan}" Margin="7,0,0,0" VerticalAlignment="Center">
+                                <Border.Triggers>
+                                    <EventTrigger RoutedEvent="Loaded">
+                                        <BeginStoryboard>
+                                            <Storyboard RepeatBehavior="Forever">
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0" Duration="0:0:0.56" AutoReverse="True" BeginTime="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </Border.Triggers>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="NEONLAB // F1 · MZ-7" HorizontalAlignment="Right" FontSize="9.5" Foreground="#4A5688" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- STRATEGY POPUP -->
+        <Popup x:Name="StrategyPopup" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" VerticalOffset="6" HorizontalOffset="-40">
+            <Border Background="#FC0A0D24" BorderBrush="#4B5FB4" BorderThickness="1" Padding="6" Margin="12" MaxHeight="400">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="4" Opacity="0.65"/>
+                </Border.Effect>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="StrategyPopupPanel" Width="392"/>
+                </ScrollViewer>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>
