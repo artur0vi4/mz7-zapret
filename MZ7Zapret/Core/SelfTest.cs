@@ -176,6 +176,13 @@ public static class SelfTest
                 Check("DoH resolve discord.com", res.Cidrs.Count > 0, $"source={res.Source} ips={string.Join(",", res.Cidrs.Take(4))}");
             }
             catch (Exception ex) { Check("DoH resolve discord.com", false, ex.Message); }
+            try
+            {
+                var sh = await ShellUpdater.CheckAsync();
+                Check("shell update check (github release)", !string.IsNullOrWhiteSpace(sh.Latest) && !string.IsNullOrWhiteSpace(sh.ExeUrl), $"latest={sh.Latest} current={sh.Current} hasUpdate={sh.HasUpdate} exe={sh.ExeUrl} err={sh.Error}");
+            }
+            catch (Exception ex) { Check("shell update check (github release)", false, ex.Message); }
+
             // ---------- 5b. UPDATE APPLY (на временной копии установки) ----------
             if (root != null)
             {
@@ -231,6 +238,36 @@ public static class SelfTest
                 finally { try { if (Directory.Exists(updRoot)) Directory.Delete(updRoot, true); } catch { } }
             }
         }
+
+        // ---------- 5c. DNS WIRE + PROVIDERS + PROBE ----------
+        try
+        {
+            var q = DnsWire.BuildQuery("example.com", 1, 0x1234);
+            bool w1 = DnsWire.TryParseQuery(q, out var qn, out var qt) && qn == "example.com" && qt == 1;
+            Check("dns wire: query build/parse", w1, qn + "/" + qt);
+
+            var cf = DnsProviders.Find("cloudflare");
+            DohQueryResult qr = default;
+            if (cf != null)
+            {
+                qr = await DohClient.QueryRawAsync(cf, DnsWire.BuildQuery("www.youtube.com", 1, 0x2222), 6000);
+                Check("DoH wire: cloudflare answers A", qr.Ok && qr.Response != null && DnsWire.HasAddressAnswer(qr.Response, out _, out int ac) && ac > 0, $"ok={qr.Ok} ms={qr.Ms:0} err={qr.Error}");
+            }
+            if (includeNetwork)
+            {
+                var probe = await DnsProbe.RunAsync(null, CancellationToken.None);
+                Check("DNS probe: at least one provider works", probe.BestId != null, "best=" + (probe.BestId ?? "none"));
+                Info("DNS ranking: " + string.Join(", ", probe.Results.Select(r => $"{r.Name}={(r.Ok ? r.AvgMs.ToString("0") + "ms" : "FAIL")}")));
+                DnsProbe.SaveLast(probe);
+            }
+            try
+            {
+                var adapters = await SystemDns.GetActiveAsync();
+                Check("system DNS adapters readable", adapters.Count > 0, string.Join(", ", adapters.Select(a => $"#{a.Index}:{a.Family}:[{string.Join("/", a.Servers)}]")));
+            }
+            catch (Exception ex2) { Check("system DNS adapters readable", false, ex2.Message); }
+        }
+        catch (Exception ex) { Check("DNS section crashed", false, ex.Message); }
 
         // ---------- 6. SERVICE STATUS (info only) ----------
         try

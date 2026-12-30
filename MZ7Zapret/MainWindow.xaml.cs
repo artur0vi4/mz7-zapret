@@ -36,6 +36,7 @@ public partial class MainWindow : Window
 
     private readonly AppSettings _settings;
     private readonly ListManager _lists;
+    private readonly DnsManager _dns;
     private ZapretInstall? _install;
     private List<StrategyInfo> _strategies = new();
     private ApiServer? _api;
@@ -61,6 +62,12 @@ public partial class MainWindow : Window
     private ListKind _currentList = ListKind.Black;
     private CancellationTokenSource? _pickCts;
     private UpdateInfo? _remoteUpdate;
+    private ShellUpdateInfo? _shellUpdate;
+    private bool _dnsBusy;
+    private bool _shellCheckBusy;
+    private bool _shellApplyBusy;
+    private bool _bannerShell;
+    private bool _cleanupDone;
     private PickOutcome? _lastOutcome;
     private List<PickResult> _livePickResults = new();
     private string _pickSummaryPlain = "";
@@ -71,6 +78,8 @@ public partial class MainWindow : Window
         _settings = SettingsStore.Load();
         _lists = new ListManager(_settings);
         _lists.Changed += () => Dispatcher.BeginInvoke(new Action(OnListsChanged));
+        _dns = new DnsManager(_settings);
+        _dns.Changed += () => Dispatcher.BeginInvoke(new Action(OnDnsChanged));
         Log.LineAdded += _ => Dispatcher.BeginInvoke(new Action(UpdateLogBox));
         _uiReady = true;
         SegBlack.IsChecked = true;
@@ -92,6 +101,8 @@ public partial class MainWindow : Window
             _hwndSource?.AddHook(WndProc);
 
             FillSettingsUi();
+            UpdateShellUpdateUi();
+            UpdateDnsUi();
             SetupTray();
             SetupApi();
             ApplyAutoStart();
@@ -129,6 +140,7 @@ public partial class MainWindow : Window
         {
             case "lists": NavLists.IsChecked = true; break;
             case "pick": NavPick.IsChecked = true; break;
+            case "dns": NavDns.IsChecked = true; break;
             case "settings": NavSettings.IsChecked = true; break;
             case "home": NavHome.IsChecked = true; break;
         }
@@ -138,6 +150,13 @@ public partial class MainWindow : Window
     {
         try
         {
+            // Самообновление оболочки (если включено — применится и перезапустится)
+            if (_settings.CheckUpdatesOnStart || _settings.AutoUpdate)
+                await CheckShellUpdateAsync(manual: false, allowAutoApply: true);
+
+            // DNS-автоподбор при запуске (если включён автозапуск)
+            _ = DnsStartupAsync();
+
             // Автоподбор прошлого запуска
             if (_lastOutcome == null)
             {
@@ -146,7 +165,7 @@ public partial class MainWindow : Window
                     await Dispatcher.InvokeAsync(() => RenderOutcome(_lastOutcome));
             }
 
-            // Проверка обновлений
+            // Обновление Flowseal
             if (_settings.CheckUpdatesOnStart || _settings.AutoUpdate)
                 await CheckForUpdatesAsync(manual: false, allowAutoApply: true);
 
@@ -286,13 +305,14 @@ public partial class MainWindow : Window
     {
         if (_install == null) return;
         string ver = _install.LocalVersion;
-        HomeVersionLine.Text = $"Flowseal v{ver} · MZ-7 Zapret 1.0.0";
-        SideVersion.Text = "v" + ver;
+        HomeVersionLine.Text = $"Flowseal v{ver} · {AppInfo.Name} {AppInfo.Version}";
         SideVersion.Text = "v" + ver;
         UpdateStrategyUi();
         UpdateHomeStats();
         UpdateIpModeUi();
         UpdateSettingsUi();
+        UpdateShellUpdateUi();
+        UpdateDnsUi();
         UpdateUpdateBanner();
     }
 
@@ -520,10 +540,12 @@ public partial class MainWindow : Window
         PageHome.Visibility = tag == "home" ? Visibility.Visible : Visibility.Collapsed;
         PageLists.Visibility = tag == "lists" ? Visibility.Visible : Visibility.Collapsed;
         PagePick.Visibility = tag == "pick" ? Visibility.Visible : Visibility.Collapsed;
+        PageDns.Visibility = tag == "dns" ? Visibility.Visible : Visibility.Collapsed;
         PageSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
         PageHome.IsHitTestVisible = tag == "home";
         if (tag == "lists") UpdateListsUi();
         if (tag == "pick") { if (_lastOutcome != null && !_pickRunning) RenderOutcome(_lastOutcome); }
+        if (tag == "dns") { UpdateDnsUi(); RenderDnsResults(_dns.LastProbe); }
         if (tag == "settings") UpdateLogBox();
     }
 
@@ -967,6 +989,23 @@ public partial class MainWindow : Window
 
     private void UpdateUpdateBanner()
     {
+        bool shellShow = _shellUpdate != null && _shellUpdate.HasUpdate && !_settings.BannerDismissed;
+        if (shellShow)
+        {
+            _bannerShell = true;
+            UpdateBanner.Visibility = Visibility.Visible;
+            UpdateBannerTitle.Text = $"ДОСТУПНО ОБНОВЛЕНИЕ ОБОЛОЧКИ · {_shellUpdate!.Tag}";
+            if (!_shellApplyBusy)
+            {
+                UpdateBannerSub.Text = $"Установлено {AppInfo.Version} → {_shellUpdate.Latest} · оболочка перезапустится сама";
+                UpdateProgress.Visibility = Visibility.Collapsed;
+                BtnUpdateNow.Visibility = Visibility.Visible;
+                BtnUpdateNow.IsEnabled = true;
+                BtnUpdateNow.Content = "ОБНОВИТЬ";
+            }
+            return;
+        }
+        _bannerShell = false;
         bool show = _remoteUpdate != null && _remoteUpdate.HasUpdate && !_settings.BannerDismissed;
         if (!show && !_updateBusy)
         {
@@ -982,12 +1021,14 @@ public partial class MainWindow : Window
             UpdateProgress.Visibility = Visibility.Collapsed;
             BtnUpdateNow.Visibility = Visibility.Visible;
             BtnUpdateNow.IsEnabled = true;
+            BtnUpdateNow.Content = "ОБНОВИТЬ";
         }
     }
 
     private async void BtnUpdateNow_Click(object sender, RoutedEventArgs e)
     {
-        if (_remoteUpdate != null) await ApplyUpdateAsync(_remoteUpdate);
+        if (_bannerShell && _shellUpdate != null) await ApplyShellUpdateAsync(_shellUpdate);
+        else if (_remoteUpdate != null) await ApplyUpdateAsync(_remoteUpdate);
     }
 
     private void BtnUpdateLater_Click(object sender, RoutedEventArgs e)
@@ -1292,7 +1333,7 @@ public partial class MainWindow : Window
     {
         string path = req.Path.TrimEnd('/').ToLowerInvariant();
         if (path == "/api/status")
-            return ApiResponse.Ok(new { ok = true, name = "MZ-7 Zapret", version = "1.0.0", attached = _lists.Attached, active = _lastActive, strategy = _settings.Strategy });
+            return ApiResponse.Ok(new { ok = true, name = AppInfo.Name, version = AppInfo.Version, attached = _lists.Attached, active = _lastActive, strategy = _settings.Strategy });
 
         if (path == "/api/add")
         {
@@ -1586,19 +1627,352 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ExitApplication()
+    private void ExitApplication() => _ = ShutdownCleanlyAsync();
+
+    private async Task CleanupForExitAsync()
     {
-        if (_exiting) return;
-        _exiting = true;
+        if (_cleanupDone) return;
+        _cleanupDone = true;
         try { _pickCts?.Cancel(); } catch { }
         try { if (_hotkeysRegistered) _capture.UnregisterHotkeys(_hwnd); } catch { }
         try { _capture.Dispose(); } catch { }
         try { _capturePopup?.ForceClose(); } catch { }
+        try { if (_dns.Applied) await _dns.DisableAsync(); } catch { }
+        try { _dns.Dispose(); } catch { }
         try { _api?.Dispose(); } catch { }
         try { _tray?.Dispose(); } catch { }
         _timer?.Stop();
+    }
+
+    private async Task ShutdownCleanlyAsync()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        await CleanupForExitAsync();
         Log.Info("Выход из оболочки");
         System.Windows.Application.Current.Shutdown();
+    }
+
+    // ================= DNS (автоподбор) =================
+
+    private void OnDnsChanged()
+    {
+        UpdateDnsUi();
+        RenderDnsResults(_dns.LastProbe);
+    }
+
+    private void UpdateDnsUi()
+    {
+        if (!_uiReady) return;
+        bool applied = _dns.Applied;
+        DnsStatusText.Text = _dnsBusy ? "ПОДБОР…" : applied ? "АКТИВЕН" : "ВЫКЛЮЧЕН";
+        DnsStatusText.Foreground = (_dnsBusy || applied) ? BrCyan : BrInactive;
+        DnsDot.Fill = applied ? BrCyan : BrMuted;
+        if (_dnsBusy) DnsStatusLine.Text = "Проверяю провайдеров и выбираю лучший…";
+        else if (applied) DnsStatusLine.Text = $"DNS компьютера идёт через локальный DoH-резолвер · {(_settings.DnsProviderName ?? _settings.DnsProviderId ?? "—")}";
+        else if (!string.IsNullOrEmpty(_settings.DnsProviderId)) DnsStatusLine.Text = $"Системный DNS не изменён · прошлый выбор: {_settings.DnsProviderName ?? _settings.DnsProviderId}";
+        else DnsStatusLine.Text = "Системный DNS не изменён";
+
+        DnsProviderText.Text = _settings.DnsProviderName ?? "—";
+        DnsLatencyText.Text = _settings.DnsLatencyMs > 0 ? $"{_settings.DnsLatencyMs:0} мс" : "—";
+        DnsProxyText.Text = applied && _dns.ProxyIp.Length > 0 ? $"{_dns.ProxyIp}:53" : "—";
+        DnsSystemText.Text = applied ? "→ наш прокси" : "исходный";
+
+        bool wasSuppress = _suppressEvents;
+        _suppressEvents = true;
+        TgDnsAutoStart.IsChecked = _settings.DnsAutoStart;
+        _suppressEvents = wasSuppress;
+
+        BtnDnsApply.IsEnabled = !_dnsBusy;
+        BtnDnsDisable.IsEnabled = applied && !_dnsBusy;
+        ShellVersionText.Text = $"{AppInfo.Name} {AppInfo.Version}";
+    }
+
+    private void RenderDnsResults(DnsProbeOutcome? outcome)
+    {
+        if (outcome == null || outcome.Results.Count == 0)
+        {
+            DnsResultsList.ItemsSource = null;
+            DnsEmptyText.Visibility = Visibility.Visible;
+            return;
+        }
+        DnsEmptyText.Visibility = Visibility.Collapsed;
+        var rows = new List<PickRowVm>();
+        int rank = 0;
+        foreach (var r in outcome.Results)
+        {
+            rank++;
+            bool failed = !r.Ok;
+            bool win = r.Ok && string.Equals(r.ProviderId, outcome.BestId, StringComparison.OrdinalIgnoreCase);
+            var vm = new PickRowVm
+            {
+                Rank = rank.ToString("00"),
+                Name = r.Name,
+                Sub = r.Description.Length > 0 ? r.Description : r.Url,
+                Detail = failed ? ShortDnsError(r.Error) : $"DoH · A-записей: {r.Answers}",
+                Latency = r.Ok ? $"{r.AvgMs:0} ms" : "—",
+                RowBg = win ? Freeze("#2A1B2E5E") : Freeze("#B3080B1F"),
+                RowBorder = win ? Freeze("#9900F0FF") : Freeze("#1A2550"),
+                RankBrush = win ? BrCyan : (failed ? BrMuted : BrDim),
+                NameBrush = win ? Freeze("#FFFFFF") : (failed ? BrDim : BrText),
+                DetailBrush = failed ? BrMuted : (win ? BrCyan : BrDim)
+            };
+            if (win)
+            {
+                vm.Marker = "ЛУЧШИЙ"; vm.MarkerVisibility = Visibility.Visible;
+                vm.MarkerBg = BrCyan; vm.MarkerFg = Freeze("#050510");
+            }
+            else if (failed)
+            {
+                vm.Marker = "НЕДОСТУПЕН"; vm.MarkerVisibility = Visibility.Visible;
+                vm.MarkerBg = Freeze("#33FF5C7A"); vm.MarkerFg = Freeze("#FF9AB6");
+            }
+            rows.Add(vm);
+        }
+        DnsResultsList.ItemsSource = rows;
+    }
+
+    private static string ShortDnsError(string? err)
+    {
+        if (string.IsNullOrWhiteSpace(err)) return "нет ответа";
+        if (err.Contains("таймаут", StringComparison.OrdinalIgnoreCase) || err.Contains("timeout", StringComparison.OrdinalIgnoreCase)) return "таймаут";
+        if (err.Contains("подключ", StringComparison.OrdinalIgnoreCase)) return "нет соединения";
+        return err.Length > 34 ? err[..34] + "…" : err;
+    }
+
+    private async Task DnsStartupAsync()
+    {
+        try { await _dns.StartupAsync(); }
+        catch (Exception ex) { Log.Warn("DNS при запуске: " + ex.Message); }
+        await Dispatcher.InvokeAsync(() =>
+        {
+            OnDnsChanged();
+            if (_dns.Applied)
+                SetStatus($"DNS включён автоматически: {_settings.DnsProviderName ?? _settings.DnsProviderId} · прокси {_dns.ProxyIp}:53");
+        });
+    }
+
+    private async Task RunDnsAutoPickAsync()
+    {
+        if (_dnsBusy) return;
+        _dnsBusy = true;
+        UpdateDnsUi();
+        DnsProgressPanel.Visibility = Visibility.Visible;
+        DnsBar.Value = 0;
+        DnsPercentText.Text = "0%";
+        DnsProgressText.Text = "Проверяю DoH-провайдеров…";
+        SetStatus("Автоподбор DNS: проверяю провайдеров…");
+
+        var progress = new Progress<DnsProbeProgress>(p =>
+        {
+            double pct = p.Total > 0 ? 100.0 * p.Index / p.Total : 0;
+            DnsBar.Value = pct;
+            DnsPercentText.Text = $"{pct:0}%";
+            DnsProgressText.Text = $"Проверяю {p.Index} / {p.Total} · {p.Current}";
+        });
+
+        DnsApplyOutcome outcome;
+        try { outcome = await _dns.AutoPickAndApplyAsync(progress, CancellationToken.None); }
+        catch (Exception ex) { outcome = new DnsApplyOutcome { Ok = false, Message = "Ошибка DNS: " + ex.Message }; }
+        _dnsBusy = false;
+        DnsProgressPanel.Visibility = Visibility.Collapsed;
+        UpdateDnsUi();
+        RenderDnsResults(_dns.LastProbe);
+        SetStatus(outcome.Message);
+        if (outcome.Ok) ShowBalloon("DNS", outcome.Message);
+        else if (!outcome.Cancelled) ShowBalloon("DNS", outcome.Message, WinForms.ToolTipIcon.Warning);
+    }
+
+    private async void BtnDnsApply_Click(object sender, RoutedEventArgs e) => await RunDnsAutoPickAsync();
+
+    private async void BtnDnsDisable_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dnsBusy) return;
+        _settings.DnsAutoStart = false;
+        SettingsStore.Save(_settings);
+        if (!_dns.Applied)
+        {
+            UpdateDnsUi();
+            SetStatus("DNS уже выключен · системный DNS не изменялся");
+            return;
+        }
+        _dnsBusy = true;
+        UpdateDnsUi();
+        try
+        {
+            bool ok = await _dns.DisableAsync();
+            SetStatus(ok ? "DNS выключен · системный DNS восстановлен" : "DNS выключен, но были ошибки восстановления — проверь журнал");
+        }
+        finally
+        {
+            _dnsBusy = false;
+            UpdateDnsUi();
+        }
+    }
+
+    private async void DnsToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _suppressEvents) return;
+        bool on = TgDnsAutoStart.IsChecked == true;
+        if (on)
+        {
+            _settings.DnsAutoStart = true;
+            SettingsStore.Save(_settings);
+            if (!_dns.Applied && !_dnsBusy) await RunDnsAutoPickAsync();
+        }
+        else
+        {
+            _settings.DnsAutoStart = false;
+            SettingsStore.Save(_settings);
+            if (_dns.Applied && !_dnsBusy)
+            {
+                _dnsBusy = true;
+                UpdateDnsUi();
+                try
+                {
+                    bool ok = await _dns.DisableAsync();
+                    SetStatus(ok ? "DNS выключен · системный DNS восстановлен" : "DNS выключен, но были ошибки восстановления — проверь журнал");
+                }
+                finally
+                {
+                    _dnsBusy = false;
+                    UpdateDnsUi();
+                }
+            }
+            else UpdateDnsUi();
+        }
+    }
+
+    // ================= SELF-UPDATE (оболочка) =================
+
+    private async Task CheckShellUpdateAsync(bool manual, bool allowAutoApply)
+    {
+        if (_shellCheckBusy || _shellApplyBusy) return;
+        _shellCheckBusy = true;
+        if (manual)
+        {
+            BtnCheckShellUpdate.IsEnabled = false;
+            SetStatus("Проверяю обновление оболочки…");
+            ShellUpdateText.Text = "Проверяю GitHub…";
+        }
+        try
+        {
+            var info = await ShellUpdater.CheckAsync();
+            if (info.Error != null && string.IsNullOrEmpty(info.Latest))
+            {
+                if (manual) SetStatus("Не удалось проверить обновление оболочки: " + info.Error);
+                ShellUpdateText.Text = "Ошибка проверки: " + info.Error;
+                Log.Warn("Проверка оболочки: " + info.Error);
+                return;
+            }
+            if (info.HasUpdate)
+            {
+                _shellUpdate = info;
+                Log.Info($"Доступно обновление оболочки {info.Tag} (установлено {AppInfo.Version})");
+                ShellUpdateText.Text = $"Доступно обновление {info.Tag} (установлено {AppInfo.Version})";
+                UpdateShellUpdateUi();
+                if (allowAutoApply && _settings.AutoUpdate && info.CanApply)
+                {
+                    await ApplyShellUpdateAsync(info);
+                    return;
+                }
+                if (manual) SetStatus($"Доступно обновление оболочки {info.Tag} — нажми «Обновить оболочку»");
+                UpdateUpdateBanner();
+            }
+            else
+            {
+                _shellUpdate = null;
+                ShellUpdateText.Text = $"Установлена последняя версия оболочки {AppInfo.Version}";
+                if (manual) SetStatus("Оболочка обновлена: " + AppInfo.Version);
+                UpdateShellUpdateUi();
+                UpdateUpdateBanner();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShellUpdateText.Text = "Ошибка проверки: " + ex.Message;
+            if (manual) SetStatus("Ошибка проверки оболочки: " + ex.Message);
+            Log.Warn("Проверка оболочки: " + ex.Message);
+        }
+        finally
+        {
+            _shellCheckBusy = false;
+            BtnCheckShellUpdate.IsEnabled = true;
+            UpdateShellUpdateUi();
+        }
+    }
+
+    private void UpdateShellUpdateUi()
+    {
+        ShellVersionText.Text = $"{AppInfo.Name} {AppInfo.Version}";
+        bool can = _shellUpdate != null && _shellUpdate.CanApply && !_shellApplyBusy;
+        BtnApplyShellUpdate.Visibility = can ? Visibility.Visible : Visibility.Collapsed;
+        BtnApplyShellUpdate.IsEnabled = can;
+    }
+
+    private async Task ApplyShellUpdateAsync(ShellUpdateInfo info)
+    {
+        if (_shellApplyBusy) return;
+        if (_pickRunning || _updateBusy || _dnsBusy) { SetStatus("Дождись окончания текущей операции"); return; }
+        if (!ShellUpdater.CanSelfUpdate)
+        {
+            ShellUpdateText.Text = "Самообновление работает только у собранного MZ-7 Zapret.exe";
+            SetStatus("Самообновление недоступно в dev-режиме (запуск через dotnet)");
+            return;
+        }
+        _shellApplyBusy = true;
+        BtnCheckShellUpdate.IsEnabled = false;
+        UpdateShellUpdateUi();
+        ShellUpdateProgressPanel.Visibility = Visibility.Visible;
+        ShellUpdateBar.Value = 0;
+        ShellUpdateProgressText.Text = "Подготовка…";
+        ShellUpdateText.Text = $"Скачиваю оболочку {info.Tag}…";
+        _bannerShell = true;
+        UpdateBanner.Visibility = Visibility.Visible;
+        UpdateBannerTitle.Text = $"ОБНОВЛЕНИЕ ОБОЛОЧКИ · {info.Tag}";
+        UpdateBannerSub.Text = "Подготовка…";
+        UpdateProgress.Visibility = Visibility.Visible;
+        UpdateProgress.Value = 0;
+        BtnUpdateNow.Visibility = Visibility.Collapsed;
+        SetStatus($"Скачиваю обновление оболочки {info.Tag}…");
+        try
+        {
+            var progress = new Progress<UpdateProgress>(p =>
+            {
+                ShellUpdateBar.Value = p.Percent;
+                ShellUpdateProgressText.Text = p.Message;
+                UpdateProgress.Value = p.Percent;
+                UpdateBannerSub.Text = p.Message;
+                SetStatus(p.Message);
+            });
+            string newExe = await ShellUpdater.DownloadAsync(info, progress, CancellationToken.None);
+            ShellUpdateText.Text = "Устанавливаю и перезапускаю…";
+            ShellUpdateProgressText.Text = "Перезапуск оболочки…";
+            Log.Info($"Обновление оболочки {AppInfo.Version} → {info.Latest}: применяю и перезапускаюсь");
+            _exiting = true;
+            await CleanupForExitAsync();
+            ShellUpdater.LaunchApplyAndExit(newExe, App.StartedInTray);
+            System.Windows.Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            _exiting = false;
+            _shellApplyBusy = false;
+            BtnCheckShellUpdate.IsEnabled = true;
+            ShellUpdateProgressPanel.Visibility = Visibility.Collapsed;
+            UpdateShellUpdateUi();
+            ShellUpdateText.Text = "Ошибка обновления оболочки: " + ex.Message;
+            SetStatus("Ошибка обновления оболочки: " + ex.Message);
+            Log.Warn("Обновление оболочки: " + ex.Message);
+            UpdateUpdateBanner();
+        }
+    }
+
+    private async void BtnCheckShellUpdate_Click(object sender, RoutedEventArgs e) => await CheckShellUpdateAsync(manual: true, allowAutoApply: false);
+
+    private async void BtnApplyShellUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shellUpdate != null) await ApplyShellUpdateAsync(_shellUpdate);
     }
 
     // ================= MISC =================

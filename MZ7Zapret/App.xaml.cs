@@ -6,6 +6,8 @@ namespace MZ7Zapret;
 
 public partial class App : Application
 {
+    public static bool StartedInTray { get; private set; }
+
     private Mutex? _mutex;
     private EventWaitHandle? _showEvent;
     private CancellationTokenSource? _showCts;
@@ -77,6 +79,7 @@ public partial class App : Application
         });
 
         bool startTray = e.Args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
+        StartedInTray = startTray;
         var window = new MainWindow();
         MainWindow = window;
         if (!startTray)

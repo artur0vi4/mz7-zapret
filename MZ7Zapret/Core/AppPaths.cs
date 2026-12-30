@@ -9,6 +9,10 @@ public static class AppPaths
     public static string DataDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MZ-7 Zapret");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string LastPickFile => Path.Combine(DataDir, "lastpick.json");
+    public static string LastDnsFile => Path.Combine(DataDir, "lastdns.json");
+    public static string DnsBackupFile => Path.Combine(DataDir, "dns-backup.json");
+    public static string DnsStateFile => Path.Combine(DataDir, "dns-state.json");
+    public static string DnsCacheFile => Path.Combine(DataDir, "dns-cache.json");
     public static string ExtensionDir => Path.Combine(DataDir, "extension");
     public static string LogFile => Path.Combine(DataDir, "mz7zapret.log");
     public static string TempDir
@@ -45,6 +49,13 @@ public sealed class AppSettings
     public string? RemoteNotes { get; set; }
     public DateTime? LastUpdateCheckUtc { get; set; }
     public bool BannerDismissed { get; set; }
+
+    // DNS-автоподбор
+    public bool DnsAutoStart { get; set; }
+    public string? DnsProviderId { get; set; }
+    public string? DnsProviderName { get; set; }
+    public double DnsLatencyMs { get; set; }
+    public bool DnsApplied { get; set; }
 }
 
 public static class SettingsStore

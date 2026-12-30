@@ -99,6 +99,89 @@ if (args.Contains("--elevated-quick"))
     return 0;
 }
 
+if (args.Contains("--dns-test"))
+{
+    var sb = new StringBuilder();
+    string outFile = Path.Combine(Path.GetTempPath(), "mz7-dns-test.txt");
+    string settingsBefore = File.Exists(AppPaths.SettingsFile) ? File.ReadAllText(AppPaths.SettingsFile) : "";
+    DnsManager? dm = null;
+    try
+    {
+        bool isAdmin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        sb.AppendLine("isAdmin=" + isAdmin);
+        sb.AppendLine("before DNS:");
+        foreach (var a in await SystemDns.GetActiveAsync()) sb.AppendLine($"  #{a.Index} {a.Alias} {a.Family}: [{string.Join(", ", a.Servers)}]");
+
+        dm = new DnsManager(SettingsStore.Load());
+        var outcome = await dm.AutoPickAndApplyAsync(new InlineProgress<DnsProbeProgress>(p =>
+        {
+            if (p.Done != null) sb.AppendLine($"  [{p.Index}/{p.Total}] {p.Done.Name}: ok={p.Done.Ok} avg={p.Done.AvgMs:0}ms answers={p.Done.Answers} err={p.Done.Error}");
+        }), CancellationToken.None);
+        sb.AppendLine($"AUTO: ok={outcome.Ok} provider={outcome.ProviderName}({outcome.ProviderId}) latency={outcome.LatencyMs:0}ms proxy={outcome.ProxyIp} msg={outcome.Message}");
+
+        sb.AppendLine("during DNS:");
+        foreach (var a in await SystemDns.GetActiveAsync()) sb.AppendLine($"  #{a.Index} {a.Alias} {a.Family}: [{string.Join(", ", a.Servers)}]");
+
+        try
+        {
+            var ips = await System.Net.Dns.GetHostAddressesAsync("example.com");
+            sb.AppendLine("resolve example.com through system (our proxy): " + string.Join(", ", ips.Select(i => i.ToString()).Take(4)));
+        }
+        catch (Exception ex) { sb.AppendLine("resolve through our proxy FAILED: " + ex.Message); }
+        {
+            await SystemDns.FlushAsync();
+            long q0 = dm.Proxy?.GetStats().Queries ?? 0;
+            long h0 = dm.Proxy?.GetStats().CacheHits ?? 0;
+            try
+            {
+                var f1 = await System.Net.Dns.GetHostAddressesAsync("www.wikipedia.org");
+                sb.AppendLine($"fresh resolve www.wikipedia.org: {f1.Length} ips ({string.Join(", ", f1.Select(i => i.ToString()).Take(2))})");
+            }
+            catch (Exception ex) { sb.AppendLine("fresh resolve www.wikipedia.org FAILED: " + ex.Message); }
+            try
+            {
+                var f2 = await System.Net.Dns.GetHostAddressesAsync("discord.gg");
+                sb.AppendLine($"fresh resolve discord.gg: {f2.Length} ips ({string.Join(", ", f2.Select(i => i.ToString()).Take(2))})");
+            }
+            catch (Exception ex) { sb.AppendLine("fresh resolve discord.gg FAILED: " + ex.Message); }
+            await Task.Delay(500);
+            var stNow = dm.Proxy?.GetStats();
+            sb.AppendLine($"our proxy queries delta={((stNow?.Queries ?? 0) - q0)} hits delta={((stNow?.CacheHits ?? 0) - h0)} (total queries={stNow?.Queries} hits={stNow?.CacheHits} fails={stNow?.Failures})");
+        }
+        try
+        {
+            var r = await DnsResolver.ResolveAsync("discord.com");
+            sb.AppendLine($"DnsResolver discord.com: {r.Source} -> {string.Join(", ", r.Cidrs.Take(4))}");
+        }
+        catch (Exception ex) { sb.AppendLine("DnsResolver failed: " + ex.Message); }
+        if (dm.Proxy != null)
+        {
+            var st = dm.Proxy.GetStats();
+            sb.AppendLine($"proxy stats: queries={st.Queries} hits={st.CacheHits} fails={st.Failures} avgUpstream={st.AvgUpstreamMs:0}ms upstream={st.Upstream}");
+        }
+
+        bool restored = await dm.DisableAsync();
+        sb.AppendLine("disable restored=" + restored);
+        sb.AppendLine("after DNS:");
+        foreach (var a in await SystemDns.GetActiveAsync()) sb.AppendLine($"  #{a.Index} {a.Alias} {a.Family}: [{string.Join(", ", a.Servers)}]");
+        try
+        {
+            var ips2 = await System.Net.Dns.GetHostAddressesAsync("example.com");
+            sb.AppendLine("resolve example.com after restore: " + string.Join(", ", ips2.Select(i => i.ToString()).Take(2)));
+        }
+        catch (Exception ex) { sb.AppendLine("resolve after restore FAILED: " + ex.Message); }
+    }
+    catch (Exception ex) { sb.AppendLine("DNS TEST CRASH: " + ex); }
+    finally
+    {
+        try { dm?.Dispose(); } catch { }
+        try { if (!string.IsNullOrEmpty(settingsBefore)) File.WriteAllText(AppPaths.SettingsFile, settingsBefore); } catch { }
+    }
+    File.WriteAllLines(outFile, sb.ToString().Split('\n'));
+    return 0;
+}
+
 if (args.Contains("--status"))
 {
     var st = await ServiceManager.QueryAsync();

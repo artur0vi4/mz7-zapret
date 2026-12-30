@@ -132,7 +132,8 @@
                             <RadioButton x:Name="NavHome" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="01  ЦЕНТР" Tag="home" IsChecked="True" Checked="Nav_Checked"/>
                             <RadioButton x:Name="NavLists" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="02  СПИСКИ" Tag="lists" Checked="Nav_Checked"/>
                             <RadioButton x:Name="NavPick" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="03  АВТОПОДБОР" Tag="pick" Checked="Nav_Checked"/>
-                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="04  НАСТРОЙКИ" Tag="settings" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavDns" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="04  DNS" Tag="dns" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" GroupName="MainNav" Content="05  НАСТРОЙКИ" Tag="settings" Checked="Nav_Checked"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" VerticalAlignment="Bottom" Margin="4,0,4,14">
@@ -153,7 +154,7 @@
                             <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="ARTUR0VI4" FontFamily="{StaticResource F_Display}" FontWeight="Black" FontSize="11" Foreground="{StaticResource B_Cyan}"/>
                                 <TextBlock Text="// JAMURAI" FontFamily="{StaticResource F_Display}" FontWeight="Bold" FontSize="8.5" Foreground="{StaticResource B_Magenta}" Margin="0,1,0,0"/>
-                                <TextBlock Text="NeonLab · v1.0.0" FontSize="8.5" Foreground="{StaticResource B_Muted}" Margin="0,2,0,0"/>
+                                <TextBlock Text="NeonLab · v1.1.0" FontSize="8.5" Foreground="{StaticResource B_Muted}" Margin="0,2,0,0"/>
                             </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -463,6 +464,90 @@
                             </ui:NeonCard>
                         </Grid>
 
+                        <!-- ==================== DNS ==================== -->
+                        <Grid x:Name="PageDns" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <ui:GlitchText Text="DNS" FontSize="25" HorizontalAlignment="Left"/>
+                                    <TextBlock Text="Автоподбор лучшего DNS: проверю DoH-провайдеров, включу быстрый резолвер и пропишу его в систему." FontSize="11" Foreground="{StaticResource B_Dim}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ui:NeonCard Grid.Row="1" Padding="22,18,22,16">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="// ЛУЧШИЙ DNS ДЛЯ КОМПЬЮТЕРА" Style="{StaticResource LabelCaps}"/>
+                                            <ui:GlitchText x:Name="DnsStatusText" Text="ВЫКЛЮЧЕН" FontSize="34" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <Ellipse x:Name="DnsDot" Width="8" Height="8" Fill="{StaticResource B_Muted}" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="DnsStatusLine" Text="Системный DNS не изменён" FontSize="12" Foreground="{StaticResource B_Dim}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                                <StackPanel MinWidth="118">
+                                                    <TextBlock Text="ПРОВАЙДЕР" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="DnsProviderText" Text="—" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
+                                                </StackPanel>
+                                                <Border Width="1" Background="#1A2550" Margin="16,0"/>
+                                                <StackPanel MinWidth="78">
+                                                    <TextBlock Text="ЗАДЕРЖКА" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="DnsLatencyText" Text="—" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                                <Border Width="1" Background="#1A2550" Margin="16,0"/>
+                                                <StackPanel MinWidth="92">
+                                                    <TextBlock Text="ПРОКСИ" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="DnsProxyText" Text="—" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                                <Border Width="1" Background="#1A2550" Margin="16,0"/>
+                                                <StackPanel MinWidth="90">
+                                                    <TextBlock Text="СИСТЕМА" FontSize="9" Foreground="{StaticResource B_Muted}"/>
+                                                    <TextBlock x:Name="DnsSystemText" Text="исходный" FontSize="12.5" Foreground="{StaticResource B_Text}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" MaxWidth="140"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0" Width="270">
+                                            <Button x:Name="BtnDnsApply" Content="АВТОПОДБОР DNS" Style="{StaticResource BtnPrimary}" Height="52" FontSize="14" Click="BtnDnsApply_Click"/>
+                                            <Button x:Name="BtnDnsDisable" Content="ВЫКЛЮЧИТЬ DNS" Style="{StaticResource BtnSecondarySmall}" Margin="0,8,0,0" Height="36" Click="BtnDnsDisable_Click"/>
+                                            <CheckBox x:Name="TgDnsAutoStart" Style="{StaticResource ToggleSwitch}" Margin="0,12,0,0" HorizontalAlignment="Left" Click="DnsToggle_Changed">
+                                                <TextBlock Text="Включать при запуске оболочки" FontSize="10.5" Foreground="{StaticResource B_CyanText}"/>
+                                            </CheckBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel x:Name="DnsProgressPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,14,0,0">
+                                        <Grid>
+                                            <TextBlock x:Name="DnsProgressText" Text="Проверяю провайдеров…" FontSize="11.5" Foreground="{StaticResource B_CyanSoft}"/>
+                                            <TextBlock x:Name="DnsPercentText" Text="0%" FontFamily="{StaticResource F_Display}" FontSize="11" Foreground="{StaticResource B_Cyan}" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                        <ProgressBar x:Name="DnsBar" Style="{StaticResource NeonProgress}" Height="10" Margin="0,7,0,0" Maximum="100"/>
+                                    </StackPanel>
+
+                                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <TextBlock FontSize="10.5" Foreground="{StaticResource B_Muted}" TextWrapping="Wrap" LineHeight="15" Margin="0,0,0,10"
+                                                       Text="Проверяются Cloudflare, OpenDNS, Control D, Comss DNS, Google, Quad9, AdGuard, Yandex, Mullvad и DNS.SB. Победитель — самый быстрый рабочий DoH: он станет DNS для всего компьютера через локальный резолвер, а также будет использоваться для определения IP в списках. Пока DNS включён, оболочка должна работать в трее; при выходе DNS вернётся как было."/>
+                                            <TextBlock x:Name="DnsEmptyText" Text="Результатов проверки пока нет. Нажми «АВТОПОДБОР DNS»." FontSize="11.5" Foreground="{StaticResource B_Muted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,26,0,0"/>
+                                            <ItemsControl x:Name="DnsResultsList" ItemTemplate="{StaticResource PickRowTemplate}"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </ui:NeonCard>
+                        </Grid>
+
                         <!-- ==================== НАСТРОЙКИ ==================== -->
                         <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
                             <StackPanel>
@@ -479,6 +564,26 @@
                                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                             <Button Content="ОТКРЫТЬ ПАПКУ" Style="{StaticResource BtnSecondarySmall}" Click="BtnOpenFolder_Click"/>
                                             <Button Content="СМЕНИТЬ ПАПКУ…" Style="{StaticResource BtnSecondarySmall}" Margin="8,0,0,0" Click="BtnChooseFolder_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ui:NeonCard>
+
+                                <ui:NeonCard Padding="20,16" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="// ОБНОВЛЕНИЕ ОБОЛОЧКИ" Style="{StaticResource LabelCaps}" Foreground="{StaticResource B_Cyan}"/>
+                                        <Grid Margin="0,10,0,0">
+                                            <StackPanel Margin="0,0,240,0">
+                                                <TextBlock x:Name="ShellVersionText" Text="MZ-7 Zapret 1.1.0" FontSize="12" Foreground="{StaticResource B_Text}"/>
+                                                <TextBlock x:Name="ShellUpdateText" Text="Проверка ещё не выполнялась" FontSize="10.5" Foreground="{StaticResource B_Dim}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button x:Name="BtnCheckShellUpdate" Content="ПРОВЕРИТЬ ОБНОВЛЕНИЕ" Style="{StaticResource BtnSecondarySmall}" Click="BtnCheckShellUpdate_Click"/>
+                                                <Button x:Name="BtnApplyShellUpdate" Content="ОБНОВИТЬ ОБОЛОЧКУ" Style="{StaticResource BtnPrimarySmall}" Height="36" FontSize="10.5" Padding="14,0" Margin="8,0,0,0" Visibility="Collapsed" Click="BtnApplyShellUpdate_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <StackPanel x:Name="ShellUpdateProgressPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                                            <ProgressBar x:Name="ShellUpdateBar" Style="{StaticResource NeonProgress}" Height="8" Maximum="100"/>
+                                            <TextBlock x:Name="ShellUpdateProgressText" FontSize="10.5" Foreground="{StaticResource B_CyanSoft}" Margin="0,6,0,0"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </ui:NeonCard>

@@ -1,7 +1,5 @@
 using System.Net;
-using System.Net.Http;
 using System.Net.Sockets;
-using System.Text.Json;
 
 namespace MZ7Zapret.Core;
 
@@ -12,30 +10,14 @@ public sealed class ResolveResult
     public bool Ok => Cidrs.Count > 0;
 }
 
-/// <summary>Разрешение домена в IP через DoH (Cloudflare / Google / AdGuard) с откатом на системный DNS.</summary>
+/// <summary>
+/// Разрешение домена в IP: выбранный DoH-провайдер → остальные DoH-провайдеры → системный DNS.
+/// Использует тот же DoH-клиент и кэш bootstrap-IP, что и DNS-прокси.
+/// </summary>
 public static class DnsResolver
 {
-    private static readonly HttpClient Http = CreateClient();
-
-    private static readonly string[] DohEndpoints =
-    {
-        "https://cloudflare-dns.com/dns-query?name={0}&type={1}",
-        "https://dns.google/resolve?name={0}&type={1}",
-        "https://dns.adguard-dns.com/resolve?name={0}&type={1}",
-    };
-
-    private static HttpClient CreateClient()
-    {
-        var handler = new SocketsHttpHandler
-        {
-            ConnectTimeout = TimeSpan.FromSeconds(3),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(3),
-            AutomaticDecompression = DecompressionMethods.All,
-            UseCookies = false,
-            MaxConnectionsPerServer = 16
-        };
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
-    }
+    /// <summary>Id провайдера, выбранного автоподбором (используется первым).</summary>
+    public static string? PreferredProviderId { get; set; }
 
     public static async Task<ResolveResult> ResolveAsync(string domain, CancellationToken ct = default)
     {
@@ -49,15 +31,19 @@ public static class DnsResolver
             if (seen.Add(cidr)) result.Cidrs.Add(cidr);
         }
 
-        // A и AAAA параллельно
-        var aTask = QueryRecordAsync(domain, "A", ct);
-        var aaaaTask = QueryRecordAsync(domain, "AAAA", ct);
+        var providers = new List<DnsProvider>();
+        var pref = DnsProviders.Find(PreferredProviderId);
+        if (pref != null) providers.Add(pref);
+        foreach (var p in DnsProviders.All) if (!providers.Contains(p)) providers.Add(p);
+
+        var aTask = ResolveTypeAsync(domain, 1, providers, ct);
+        var aaaaTask = ResolveTypeAsync(domain, 28, providers, ct);
         var records = await Task.WhenAll(aTask, aaaaTask).ConfigureAwait(false);
         string source = "";
-        foreach (var r in records)
+        foreach (var (ips, src) in records)
         {
-            if (source.Length == 0 && r.source.Length > 0) source = r.source;
-            foreach (var ip in r.ips) AddIp(ip);
+            if (source.Length == 0 && src.Length > 0) source = src;
+            foreach (var ip in ips) AddIp(ip);
         }
 
         if (result.Cidrs.Count == 0)
@@ -76,43 +62,24 @@ public static class DnsResolver
         return result;
     }
 
-    private static async Task<(List<string> ips, string source)> QueryRecordAsync(string domain, string type, CancellationToken ct)
+    private static async Task<(List<string> ips, string source)> ResolveTypeAsync(string domain, ushort qtype, List<DnsProvider> providers, CancellationToken ct)
     {
-        var ips = new List<string>();
-        string source = "";
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(4000);
-        foreach (var tpl in DohEndpoints)
+        foreach (var p in providers)
         {
-            if (budget.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, string.Format(tpl, Uri.EscapeDataString(domain), type));
-                req.Headers.TryAddWithoutValidation("Accept", "application/dns-json");
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
-                cts.CancelAfter(2000);
-                using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) continue;
-                string json = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                int status = root.TryGetProperty("Status", out var stEl) && stEl.TryGetInt32(out var st) ? st : -1;
-                source = new Uri(tpl).Host;
-                if (status != 0) return (ips, source); // NXDOMAIN и т.п. — не мучаем другие DoH
-                if (root.TryGetProperty("Answer", out var answers) && answers.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var ans in answers.EnumerateArray())
-                    {
-                        if (!ans.TryGetProperty("type", out var tEl) || !tEl.TryGetInt32(out int t)) continue;
-                        if (t != 1 && t != 28) continue; // A / AAAA (CNAME пропускаем)
-                        if (ans.TryGetProperty("data", out var dEl) && dEl.GetString() is { } data) ips.Add(data);
-                    }
-                }
-                return (ips, source);
+                var q = DnsWire.BuildQuery(domain, qtype, (ushort)Random.Shared.Next(1, 65000));
+                var r = await DohClient.QueryRawAsync(p, q, 3500, ct).ConfigureAwait(false);
+                if (!r.Ok || r.Response == null) continue;
+                if (!DnsWire.TryParseAnswers(r.Response, out int rcode, out var answers, out _)) continue;
+                if (rcode != 0) return (new List<string>(), p.Name);
+                var ips = answers.Where(a => a.Type == qtype && !string.IsNullOrEmpty(a.Data)).Select(a => a.Data).Distinct().ToList();
+                return (ips, p.Name);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { }
         }
-        return (ips, source);
+        return (new List<string>(), "");
     }
 }
